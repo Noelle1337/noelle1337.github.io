@@ -119,11 +119,11 @@
     3: { label: "阴天", kind: "cloudy" },
     45: { label: "有雾", kind: "fog" },
     48: { label: "雾凇", kind: "fog" },
-    51: { label: "小毛毛雨", kind: "drizzle" },
-    53: { label: "毛毛雨", kind: "drizzle" },
-    55: { label: "较强毛毛雨", kind: "drizzle" },
-    56: { label: "冻毛毛雨", kind: "drizzle" },
-    57: { label: "强冻毛毛雨", kind: "drizzle" },
+    51: { label: "微雨", kind: "drizzle" },
+    53: { label: "中微雨", kind: "drizzle" },
+    55: { label: "大微雨", kind: "drizzle" },
+    56: { label: "冻微雨", kind: "drizzle" },
+    57: { label: "强冻微雨", kind: "drizzle" },
     61: { label: "小雨", kind: "rain" },
     63: { label: "中雨", kind: "rain" },
     65: { label: "大雨", kind: "rain" },
@@ -667,7 +667,7 @@
     if (!query) {
       closeSuggestions();
       els.searchInput.focus();
-      toast("输入内容后，按回车即可用 Bing 搜索");
+      toast("请按下Enter进行搜索");
       return;
     }
 
@@ -743,7 +743,7 @@
     const status = document.createElement("div");
     status.className = "suggestion-status";
     status.setAttribute("role", "status");
-    status.textContent = "正在获取 Bing 推荐…";
+    status.textContent = "正在获取相关搜索…";
     return status;
   }
 
@@ -921,9 +921,10 @@
       const localPool = Array.from(new Set([
         ...recents,
         ...POPULAR_SEARCHES,
-        `${cleanQuery} 最新消息`,
-        `${cleanQuery} 是什么意思`,
-        `${cleanQuery} 怎么读`
+        `${cleanQuery}的最新消息.`,
+        `${cleanQuery}是什么意思?`,
+        `${cleanQuery}怎么办?`,
+        `${cleanQuery}该如何拼读?`
       ]));
       localPool
         .filter((item) => item.toLowerCase().includes(lower) && !seen.has(item.toLowerCase()))
@@ -1004,13 +1005,13 @@
 
       const bingEntries = entries.filter((entry) => entry.kind === "bing");
       if (bingEntries.length) {
-        fragment.appendChild(createHeading("Bing 推荐"));
+        fragment.appendChild(createHeading("相关搜索"));
         bingEntries.forEach((entry) => appendSuggestionEntry(fragment, entry, entries.indexOf(entry)));
       }
 
       const localEntries = entries.filter((entry) => entry.kind === "local");
       if (localEntries.length) {
-        fragment.appendChild(createHeading("相关搜索"));
+        fragment.appendChild(createHeading("类似的搜索结果"));
         localEntries.forEach((entry) => appendSuggestionEntry(fragment, entry, entries.indexOf(entry)));
       }
 
