@@ -16,7 +16,28 @@
   <link rel="preconnect" href="https://ipwho.is">
   <link rel="preconnect" href="https://photon.komoot.io" crossorigin>
   <link rel="preconnect" href="https://api.bigdatacloud.net" crossorigin>
+  <link rel="preconnect" href="https://api.bing.com">
   <link rel="stylesheet" href="styles.css">
+  <script>
+    (function () {
+      try {
+        const selected = JSON.parse(localStorage.getItem("bing-weather:wallpaper"));
+        const customSelected = JSON.parse(localStorage.getItem("bing-weather:custom-selected")) === true;
+        const poster = JSON.parse(localStorage.getItem("bing-weather:wallpaper-preview"));
+        if (customSelected || Number(selected) === 3) {
+          document.documentElement.classList.add("has-custom-poster");
+          if (poster && typeof poster.dataUrl === "string" && poster.dataUrl.startsWith("data:image/")) {
+            const posterStyle = document.createElement("style");
+            posterStyle.id = "custom-wallpaper-poster";
+            posterStyle.textContent = '.wallpaper{background-image:url("' + poster.dataUrl + '");background-size:cover;background-position:center center;}';
+            document.head.appendChild(posterStyle);
+          }
+        }
+      } catch (error) {
+        // A blocked localStorage should never prevent the page from loading.
+      }
+    })();
+  </script>
 </head>
 <body>
   <!-- Shared icon sprite -->

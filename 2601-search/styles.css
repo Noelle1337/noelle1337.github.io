@@ -129,15 +129,17 @@ p {
   object-fit: cover;
   object-position: center 57%;
   opacity: 0;
-  transform: scale(1.055);
-  filter: saturate(0.88) contrast(0.97) brightness(1.04);
-  transition: opacity 1s ease, transform 14s cubic-bezier(0.2, 0.65, 0.3, 1);
-  will-change: opacity, transform;
+  transform: scale(1.018);
+  transition: opacity 520ms ease;
 }
 
 .wallpaper__img.is-active {
   opacity: 1;
-  transform: scale(1.018);
+}
+
+html.has-custom-poster .wallpaper__img {
+  opacity: 0 !important;
+  transition: none !important;
 }
 
 .wallpaper[data-theme="1"] .wallpaper__img {
@@ -148,6 +150,11 @@ p {
 .wallpaper[data-theme="2"] .wallpaper__img {
   filter: saturate(0.56) contrast(0.92) brightness(1.16);
   object-position: center 56%;
+}
+
+.wallpaper[data-theme="3"] .wallpaper__img {
+  filter: none;
+  object-position: center center;
 }
 
 .wallpaper__veil {
@@ -184,7 +191,7 @@ p {
 
 .hero {
   text-align: center;
-  animation: rise-in 700ms var(--ease) both;
+  animation: hero-fade 620ms var(--ease) 30ms backwards;
 }
 
 .hero__date {
@@ -225,7 +232,6 @@ p {
   margin-top: 27px;
   position: relative;
   z-index: 10;
-  animation: rise-in 760ms 60ms var(--ease) both;
 }
 
 .search-bar {
@@ -241,9 +247,8 @@ p {
     0 16px 46px rgba(14, 51, 83, 0.14),
     0 3px 10px rgba(14, 51, 83, 0.055),
     inset 0 1px 0 rgba(255, 255, 255, 0.95);
-  -webkit-backdrop-filter: blur(18px) saturate(1.2);
-  backdrop-filter: blur(18px) saturate(1.2);
   transition: box-shadow 200ms ease, background-color 200ms ease, border-color 200ms ease;
+  animation: search-drop 1530ms cubic-bezier(0.18, 0.82, 0.28, 1.04) 110ms backwards;
 }
 
 .search-bar:hover {
@@ -362,8 +367,6 @@ p {
   border-radius: 21px;
   background: rgba(255, 255, 255, 0.97);
   box-shadow: 0 25px 65px rgba(12, 43, 74, 0.20), 0 4px 14px rgba(12, 43, 74, 0.06);
-  -webkit-backdrop-filter: blur(24px) saturate(1.2);
-  backdrop-filter: blur(24px) saturate(1.2);
   z-index: 60;
   animation: suggestions-in 160ms var(--ease) both;
   scrollbar-width: thin;
@@ -413,6 +416,8 @@ p {
   text-align: left;
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
+  animation: suggestion-row-in 360ms cubic-bezier(0.22, 0.85, 0.3, 1.14) backwards;
+  animation-delay: calc(var(--suggestion-order, 0) * 38ms + 20ms);
 }
 
 .suggestion-item:hover,
@@ -488,6 +493,26 @@ p {
   text-align: center;
 }
 
+.suggestion-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 13px 9px;
+  color: #93a4b4;
+  font-size: 10.5px;
+}
+
+.suggestion-status::before {
+  content: "";
+  width: 11px;
+  height: 11px;
+  flex: none;
+  border: 2px solid rgba(17, 100, 232, 0.16);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 750ms linear infinite;
+}
+
 /* Quick searches */
 
 .quick-links {
@@ -497,7 +522,6 @@ p {
   justify-content: center;
   flex-wrap: wrap;
   gap: 7px;
-  animation: rise-in 800ms 120ms var(--ease) both;
 }
 
 .quick-links button {
@@ -505,15 +529,34 @@ p {
   padding: 0 12px;
   border: 1px solid rgba(255, 255, 255, 0.64);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.46);
+  background: rgba(255, 255, 255, 0.62);
   color: #455f75;
   font-size: 11.5px;
   white-space: nowrap;
   cursor: pointer;
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
   box-shadow: 0 2px 8px rgba(21, 53, 82, 0.03);
   transition: background-color 160ms ease, color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+  animation: chip-pop 1260ms cubic-bezier(0.2, 0.9, 0.3, 1.18) backwards;
+}
+
+.quick-links button:nth-child(1) {
+  animation-delay: 1600ms;
+}
+
+.quick-links button:nth-child(2) {
+  animation-delay: 1645ms;
+}
+
+.quick-links button:nth-child(3) {
+  animation-delay: 1690ms;
+}
+
+.quick-links button:nth-child(4) {
+  animation-delay: 1735ms;
+}
+
+.quick-links button:nth-child(5) {
+  animation-delay: 1780ms;
 }
 
 .quick-links button:hover {
@@ -533,7 +576,7 @@ p {
   padding-top: clamp(32px, 8vh, 88px);
   position: relative;
   z-index: 2;
-  animation: rise-in 820ms 160ms var(--ease) both;
+  animation: weather-slide 1845ms cubic-bezier(0.2, 0.8, 0.28, 1) 1600ms backwards;
 }
 
 .weather-card {
@@ -548,8 +591,6 @@ p {
   box-shadow:
     var(--shadow-card),
     inset 0 1px 0 rgba(255, 255, 255, 0.96);
-  -webkit-backdrop-filter: blur(28px) saturate(1.22);
-  backdrop-filter: blur(28px) saturate(1.22);
 }
 
 .weather-card::before,
@@ -1094,10 +1135,6 @@ p {
   background: rgba(166, 120, 31, 0.16);
 }
 
-.weather-card.is-highlighted {
-  animation: card-highlight 1.2s var(--ease);
-}
-
 /* =========================================================
    Footer
    ========================================================= */
@@ -1120,10 +1157,8 @@ p {
 .wallpaper-controls {
   pointer-events: auto;
   border: 1px solid rgba(255, 255, 255, 0.68);
-  background: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.72);
   box-shadow: 0 8px 26px rgba(21, 54, 82, 0.075);
-  -webkit-backdrop-filter: blur(16px) saturate(1.2);
-  backdrop-filter: blur(16px) saturate(1.2);
 }
 
 .footer-source {
@@ -1137,6 +1172,7 @@ p {
   font-size: 10px;
   letter-spacing: 0.1px;
   white-space: nowrap;
+  animation: slide-in-left 1395ms cubic-bezier(0.2, 0.8, 0.3, 1) 1600ms backwards;
 }
 
 .status-dot {
@@ -1161,6 +1197,7 @@ p {
   gap: 1px;
   padding: 4px;
   border-radius: 999px;
+  animation: slide-in-right 1395ms cubic-bezier(0.2, 0.8, 0.3, 1) 1600ms backwards;
 }
 
 .wallpaper-controls > button {
@@ -1264,8 +1301,6 @@ p {
   pointer-events: none;
   transform: translate(-50%, 8px);
   transition: opacity 220ms ease, transform 220ms ease;
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
 }
 
 .toast.is-visible {
@@ -1287,31 +1322,6 @@ p {
   filter: drop-shadow(0 3px 5px rgba(244, 168, 52, 0.16));
 }
 
-.current-icon .sun-rays {
-  transform-origin: 32px 32px;
-  animation: sun-turn 32s linear infinite;
-}
-
-.current-icon .cloud-float {
-  animation: cloud-drift 6.5s ease-in-out infinite;
-}
-
-.current-icon .rain-drop {
-  animation: rain-fall 1.15s ease-in-out infinite;
-}
-
-.current-icon .rain-drop:nth-of-type(2) {
-  animation-delay: 0.22s;
-}
-
-.current-icon .rain-drop:nth-of-type(3) {
-  animation-delay: 0.44s;
-}
-
-.current-icon .weather-bolt {
-  animation: bolt-glow 2.2s ease-in-out infinite;
-}
-
 .mini-wicon {
   width: 100%;
   height: 100%;
@@ -1321,14 +1331,76 @@ p {
    Motion
    ========================================================= */
 
-@keyframes rise-in {
+@keyframes hero-fade {
   from {
     opacity: 0;
-    transform: translateY(13px);
+    transform: translateY(-8px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes search-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-42px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes weather-slide {
+  from {
+    opacity: 0;
+    transform: translateY(58px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-42px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(42px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes chip-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(13px) scale(0.82);
+  }
+  58% {
+    opacity: 1;
+    transform: translateY(-5px) scale(1.055);
+  }
+  78% {
+    transform: translateY(2px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 
@@ -1340,6 +1412,21 @@ p {
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+@keyframes suggestion-row-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+  64% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.012);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 
@@ -1355,45 +1442,6 @@ p {
   }
 }
 
-@keyframes sun-turn {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes cloud-drift {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  50% {
-    transform: translateX(2.4px);
-  }
-}
-
-@keyframes rain-fall {
-  0%,
-  100% {
-    opacity: 0.55;
-    transform: translateY(-1px);
-  }
-  50% {
-    opacity: 1;
-    transform: translateY(2px);
-  }
-}
-
-@keyframes bolt-glow {
-  0%,
-  100% {
-    opacity: 0.75;
-  }
-  50% {
-    opacity: 1;
-    filter: drop-shadow(0 0 4px rgba(247, 176, 52, 0.55));
-  }
-}
-
 @keyframes mic-pulse {
   0%,
   100% {
@@ -1401,18 +1449,6 @@ p {
   }
   50% {
     box-shadow: 0 0 0 6px rgba(17, 100, 232, 0);
-  }
-}
-
-@keyframes card-highlight {
-  0% {
-    box-shadow: var(--shadow-card), 0 0 0 0 rgba(17, 100, 232, 0.16);
-  }
-  35% {
-    box-shadow: var(--shadow-card), 0 0 0 7px rgba(17, 100, 232, 0.1);
-  }
-  100% {
-    box-shadow: var(--shadow-card), 0 0 0 0 rgba(17, 100, 232, 0);
   }
 }
 
@@ -1848,8 +1884,10 @@ p {
   *::after {
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
   }
 
   .wallpaper__img {

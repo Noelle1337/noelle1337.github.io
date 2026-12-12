@@ -11,9 +11,13 @@
   const KEYS = {
     unit: "bing-weather:unit",
     wallpaper: "bing-weather:wallpaper",
+    wallpaperPreview: "bing-weather:wallpaper-preview",
+    customSelected: "bing-weather:custom-selected",
     location: "bing-weather:location",
     recents: "bing-weather:recent-searches"
   };
+
+  const MAX_RECENT_SEARCHES = 8;
 
   const DEFAULT_LOCATION = {
     lat: 31.2304,
@@ -150,6 +154,13 @@
     isSample: false,
     suggestions: [],
     activeSuggestion: -1,
+    bingSuggestions: [],
+    bingSuggestionsQuery: "",
+    bingLoading: false,
+    bingCache: new Map(),
+    bingRequestId: 0,
+    bingDebounceTimer: null,
+    bingJsonpCleanup: null,
     listening: false,
     recognition: null,
     toastTimer: null,
@@ -387,6 +398,7 @@
     els.wallpaper.dataset.theme = String(nextIndex);
     updateWallpaperCaption(wallpaper);
     store.set(KEYS.wallpaper, nextIndex);
+    store.set(KEYS.customSelected, Boolean(wallpaper.custom));
 
     const layers = [els.wallpaperA, els.wallpaperB];
     if (!animate) {
@@ -510,7 +522,25 @@
     });
     const blob = (await toBlob("image/webp", 0.86)) || (await toBlob("image/jpeg", 0.86));
     if (!blob) throw new Error("无法压缩这张图片，请换一张试试");
-    return blob;
+
+    const posterScale = Math.min(1, 960 / width, 600 / height);
+    const posterWidth = Math.max(1, Math.round(width * posterScale));
+    const posterHeight = Math.max(1, Math.round(height * posterScale));
+    const posterCanvas = document.createElement("canvas");
+    posterCanvas.width = posterWidth;
+    posterCanvas.height = posterHeight;
+    const posterContext = posterCanvas.getContext("2d");
+    let previewDataUrl = "";
+    if (posterContext) {
+      posterContext.fillStyle = "#eaf4fa";
+      posterContext.fillRect(0, 0, posterWidth, posterHeight);
+      posterContext.imageSmoothingEnabled = true;
+      posterContext.imageSmoothingQuality = "high";
+      posterContext.drawImage(canvas, 0, 0, posterWidth, posterHeight);
+      previewDataUrl = posterCanvas.toDataURL("image/jpeg", 0.72);
+    }
+
+    return { blob, previewDataUrl };
   }
 
   async function handleWallpaperUpload(event) {
@@ -524,7 +554,17 @@
     toast("正在处理并保存自定义背景…", 6000);
 
     try {
-      const blob = await prepareCustomWallpaper(file);
+      const processed = await prepareCustomWallpaper(file);
+      const blob = processed.blob;
+
+      if (processed.previewDataUrl) {
+        store.set(KEYS.wallpaperPreview, {
+          dataUrl: processed.previewDataUrl,
+          name: file.name,
+          updatedAt: Date.now()
+        });
+      }
+
       const record = {
         id: CUSTOM_WALLPAPER_ID,
         blob,
@@ -578,6 +618,7 @@
     const saved = Number(store.get(KEYS.wallpaper, 0));
     const initialIndex = Number.isInteger(saved) && saved >= 0 && saved < WALLPAPERS.length ? saved : 0;
     applyWallpaper(initialIndex, { animate: false });
+    document.documentElement.classList.remove("has-custom-poster");
 
     const next = () => applyWallpaper(state.wallpaperIndex + 1);
     const previous = () => applyWallpaper(state.wallpaperIndex - 1);
@@ -609,13 +650,15 @@
 
   function getRecents() {
     const stored = store.get(KEYS.recents, []);
-    return Array.isArray(stored) ? stored.filter((item) => typeof item === "string").slice(0, 6) : [];
+    return Array.isArray(stored)
+      ? stored.filter((item) => typeof item === "string").slice(0, MAX_RECENT_SEARCHES)
+      : [];
   }
 
   function rememberSearch(query) {
     const clean = query.trim();
     if (!clean) return;
-    const next = [clean, ...getRecents().filter((item) => item !== clean)].slice(0, 6);
+    const next = [clean, ...getRecents().filter((item) => item !== clean)].slice(0, MAX_RECENT_SEARCHES);
     store.set(KEYS.recents, next);
   }
 
@@ -652,6 +695,7 @@
     button.setAttribute("role", "option");
     button.setAttribute("aria-selected", "false");
     button.dataset.query = entry.query;
+    button.style.setProperty("--suggestion-order", String(Math.min(index, 12)));
 
     const iconWrap = document.createElement("span");
     iconWrap.className = "suggestion-icon";
@@ -680,6 +724,7 @@
   function createHeading(label, action) {
     const heading = document.createElement("div");
     heading.className = "suggestion-heading";
+    heading.setAttribute("role", "presentation");
     const text = document.createElement("span");
     text.textContent = label;
     heading.appendChild(text);
@@ -692,6 +737,155 @@
       heading.appendChild(clear);
     }
     return heading;
+  }
+
+  function createSuggestionStatus() {
+    const status = document.createElement("div");
+    status.className = "suggestion-status";
+    status.setAttribute("role", "status");
+    status.textContent = "正在获取 Bing 推荐…";
+    return status;
+  }
+
+  function extractBingSuggestions(payload) {
+    const groups = payload?.AS?.Results;
+    if (!Array.isArray(groups)) return [];
+
+    const seen = new Set();
+    const suggestions = [];
+    groups.forEach((group) => {
+      const items = group?.Suggests;
+      if (!Array.isArray(items)) return;
+      items.forEach((item) => {
+        const text = typeof item?.Txt === "string" ? item.Txt.trim() : "";
+        const key = text.toLowerCase();
+        if (!text || text.length > 80 || seen.has(key)) return;
+        seen.add(key);
+        suggestions.push(text);
+      });
+    });
+    return suggestions.slice(0, 6);
+  }
+
+  function cancelBingRequest() {
+    state.bingRequestId += 1;
+    if (state.bingDebounceTimer) {
+      window.clearTimeout(state.bingDebounceTimer);
+      state.bingDebounceTimer = null;
+    }
+    if (state.bingJsonpCleanup) {
+      const cleanup = state.bingJsonpCleanup;
+      state.bingJsonpCleanup = null;
+      try {
+        cleanup();
+      } catch {
+        // The request may already have finished.
+      }
+    }
+  }
+
+  function fetchBingSuggestions(query) {
+    return new Promise((resolve, reject) => {
+      const callbackName = `__bing_suggest_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const script = document.createElement("script");
+      let settled = false;
+      let timeoutId = null;
+      let cancel = null;
+
+      const finish = (error, data) => {
+        if (settled) return;
+        settled = true;
+        if (timeoutId) window.clearTimeout(timeoutId);
+        script.remove();
+        try {
+          delete window[callbackName];
+        } catch {
+          window[callbackName] = undefined;
+        }
+        if (state.bingJsonpCleanup === cancel) {
+          state.bingJsonpCleanup = null;
+        }
+        if (error) reject(error);
+        else resolve(data);
+      };
+
+      cancel = () => finish(new Error("Bing suggestions cancelled"));
+      state.bingJsonpCleanup = cancel;
+
+      window[callbackName] = (payload) => {
+        finish(null, extractBingSuggestions(payload));
+      };
+
+      const params = new URLSearchParams({
+        type: "cb",
+        cb: callbackName,
+        q: query,
+        mkt: "zh-CN"
+      });
+      script.src = `https://api.bing.com/qsonhs.aspx?${params.toString()}`;
+      script.async = true;
+      script.onerror = () => finish(new Error("Bing suggestions unavailable"));
+      timeoutId = window.setTimeout(
+        () => finish(new Error("Bing suggestions timed out")),
+        4000
+      );
+      document.head.appendChild(script);
+    });
+  }
+
+  function scheduleBingSuggestions(rawQuery) {
+    const query = String(rawQuery || "").trim();
+    cancelBingRequest();
+    state.bingSuggestions = [];
+    state.bingSuggestionsQuery = "";
+    state.bingLoading = false;
+    if (!query) return;
+
+    const cacheKey = query.toLowerCase();
+    const cached = state.bingCache.get(cacheKey);
+    if (cached) {
+      state.bingSuggestions = cached;
+      state.bingSuggestionsQuery = query;
+      return;
+    }
+
+    state.bingLoading = true;
+    const requestId = state.bingRequestId;
+    state.bingDebounceTimer = window.setTimeout(async () => {
+      state.bingDebounceTimer = null;
+      try {
+        const suggestions = await fetchBingSuggestions(query);
+        if (requestId !== state.bingRequestId) return;
+
+        state.bingCache.set(cacheKey, suggestions);
+        if (state.bingCache.size > 24) {
+          state.bingCache.delete(state.bingCache.keys().next().value);
+        }
+        state.bingLoading = false;
+        state.bingSuggestions = suggestions;
+        state.bingSuggestionsQuery = query;
+
+        if (
+          document.activeElement === els.searchInput
+          && els.searchInput.value.trim() === query
+          && !els.searchSuggestions.hidden
+        ) {
+          renderSuggestions(query, { preserveActive: true });
+        }
+      } catch {
+        if (requestId !== state.bingRequestId) return;
+        state.bingLoading = false;
+        state.bingSuggestions = [];
+        state.bingSuggestionsQuery = query;
+        if (
+          document.activeElement === els.searchInput
+          && els.searchInput.value.trim() === query
+          && !els.searchSuggestions.hidden
+        ) {
+          renderSuggestions(query, { preserveActive: true });
+        }
+      }
+    }, 180);
   }
 
   function buildSuggestionEntries(query) {
@@ -708,29 +902,44 @@
         kind: "direct"
       });
 
-      const pool = Array.from(new Set([
+      const seen = new Set([lower]);
+      const remoteSuggestions = state.bingSuggestionsQuery.toLowerCase() === lower
+        ? state.bingSuggestions
+        : [];
+      remoteSuggestions.forEach((item) => {
+        const key = item.toLowerCase();
+        if (key === lower || seen.has(key)) return;
+        seen.add(key);
+        entries.push({
+          query: item,
+          icon: "i-trending",
+          tail: "",
+          kind: "bing"
+        });
+      });
+
+      const localPool = Array.from(new Set([
         ...recents,
         ...POPULAR_SEARCHES,
         `${cleanQuery} 最新消息`,
-        `${cleanQuery} 是什么意思`
+        `${cleanQuery} 是什么意思`,
+        `${cleanQuery} 怎么读`
       ]));
-
-      pool
-        .filter((item) => item.toLowerCase().includes(lower) && item !== cleanQuery)
-        .slice(0, 5)
+      localPool
+        .filter((item) => item.toLowerCase().includes(lower) && !seen.has(item.toLowerCase()))
+        .slice(0, 4)
         .forEach((item) => {
+          seen.add(item.toLowerCase());
           entries.push({
             query: item,
             icon: recents.includes(item) ? "i-clock" : "i-trending",
             tail: recents.includes(item) ? "最近搜索" : "",
-            kind: "suggestion"
+            kind: "local"
           });
         });
     } else {
-      recents.forEach((item, index) => {
-        if (index < 3) {
-          entries.push({ query: item, icon: "i-clock", tail: "最近搜索", kind: "recent" });
-        }
+      recents.forEach((item) => {
+        entries.push({ query: item, icon: "i-clock", tail: "最近搜索", kind: "recent" });
       });
 
       POPULAR_SEARCHES
@@ -744,64 +953,94 @@
     return entries;
   }
 
-  function renderSuggestions(query) {
+  function appendSuggestionEntry(fragment, entry, index) {
+    fragment.appendChild(createSuggestionButton(entry, index));
+  }
+
+  function renderSuggestions(query, { preserveActive = false } = {}) {
     const cleanQuery = query.trim();
+    const previousActiveQuery = preserveActive && state.activeSuggestion >= 0
+      ? state.suggestions[state.activeSuggestion]?.query
+      : null;
     const recents = getRecents();
     const entries = buildSuggestionEntries(cleanQuery);
     const fragment = document.createDocumentFragment();
     state.suggestions = entries;
     state.activeSuggestion = -1;
-    const showRecentHeading = !cleanQuery && recents.length > 0;
 
-    if (showRecentHeading) {
-      fragment.appendChild(createHeading("最近搜索", {
-        label: "清除",
-        onClick: () => {
-          store.set(KEYS.recents, []);
-          renderSuggestions(els.searchInput.value);
-          els.searchInput.focus();
-        }
-      }));
-      entries
-        .filter((entry) => entry.kind === "recent")
-        .forEach((entry) => {
-          const index = entries.indexOf(entry);
-          fragment.appendChild(createSuggestionButton(entry, index));
-        });
+    if (!cleanQuery) {
+      if (recents.length > 0) {
+        fragment.appendChild(createHeading("最近搜索", {
+          label: "清除记录",
+          onClick: () => {
+            cancelBingRequest();
+            store.set(KEYS.recents, []);
+            renderSuggestions("");
+            els.searchInput.focus();
+          }
+        }));
+        entries
+          .filter((entry) => entry.kind === "recent")
+          .forEach((entry) => appendSuggestionEntry(fragment, entry, entries.indexOf(entry)));
+      }
+
       fragment.appendChild(createHeading("热门推荐"));
       entries
         .filter((entry) => entry.kind === "popular")
-        .forEach((entry) => {
-          const index = entries.indexOf(entry);
-          fragment.appendChild(createSuggestionButton(entry, index));
-        });
+        .forEach((entry) => appendSuggestionEntry(fragment, entry, entries.indexOf(entry)));
+
       if (!entries.length) {
-        const clear = document.createElement("div");
-        clear.className = "suggestion-empty";
-        clear.textContent = "暂无搜索记录";
-        fragment.appendChild(clear);
+        const empty = document.createElement("div");
+        empty.className = "suggestion-empty";
+        empty.textContent = "暂无搜索记录";
+        fragment.appendChild(empty);
       }
     } else {
-      if (cleanQuery) {
-        fragment.appendChild(createHeading("搜索建议"));
-      } else {
-        fragment.appendChild(createHeading("热门推荐"));
+      fragment.appendChild(createHeading("搜索建议"));
+      const directEntry = entries.find((entry) => entry.kind === "direct");
+      if (directEntry) {
+        appendSuggestionEntry(fragment, directEntry, entries.indexOf(directEntry));
       }
-      entries.forEach((entry, index) => {
-        fragment.appendChild(createSuggestionButton(entry, index));
-      });
+
+      const bingEntries = entries.filter((entry) => entry.kind === "bing");
+      if (bingEntries.length) {
+        fragment.appendChild(createHeading("Bing 推荐"));
+        bingEntries.forEach((entry) => appendSuggestionEntry(fragment, entry, entries.indexOf(entry)));
+      }
+
+      const localEntries = entries.filter((entry) => entry.kind === "local");
+      if (localEntries.length) {
+        fragment.appendChild(createHeading("相关搜索"));
+        localEntries.forEach((entry) => appendSuggestionEntry(fragment, entry, entries.indexOf(entry)));
+      }
+
+      if (state.bingLoading) {
+        fragment.appendChild(createSuggestionStatus());
+      }
     }
 
     els.searchSuggestions.replaceChildren(fragment);
     els.searchSuggestions.hidden = false;
+    els.searchSuggestions.setAttribute("aria-busy", String(state.bingLoading));
     els.searchInput.setAttribute("aria-expanded", "true");
+    els.searchInput.removeAttribute("aria-activedescendant");
+
+    if (previousActiveQuery) {
+      const restoredIndex = state.suggestions.findIndex((entry) => entry.query === previousActiveQuery);
+      if (restoredIndex >= 0) {
+        setActiveSuggestion(restoredIndex);
+      }
+    }
   }
 
   function openSuggestions() {
+    scheduleBingSuggestions(els.searchInput.value);
     renderSuggestions(els.searchInput.value);
   }
 
   function closeSuggestions() {
+    cancelBingRequest();
+    state.bingLoading = false;
     els.searchSuggestions.hidden = true;
     els.searchInput.setAttribute("aria-expanded", "false");
     els.searchInput.removeAttribute("aria-activedescendant");
@@ -838,6 +1077,7 @@
     els.searchInput.addEventListener("input", () => {
       updateClearButton();
       if (document.activeElement === els.searchInput) {
+        scheduleBingSuggestions(els.searchInput.value);
         renderSuggestions(els.searchInput.value);
       }
     });
@@ -874,6 +1114,7 @@
       els.searchInput.value = "";
       updateClearButton();
       els.searchInput.focus();
+      scheduleBingSuggestions("");
       renderSuggestions("");
     });
 
@@ -1587,7 +1828,7 @@
     els.forecastList.replaceChildren(fragment);
   }
 
-  function setUnit(unit, { animate = true } = {}) {
+  function setUnit(unit) {
     state.unit = unit === "f" ? "f" : "c";
     store.set(KEYS.unit, state.unit);
     els.unitButtons.forEach((button) => {
@@ -1597,10 +1838,6 @@
     });
     if (state.weather) {
       renderWeather();
-    }
-    if (animate) {
-      els.weatherCard.classList.add("is-highlighted");
-      window.setTimeout(() => els.weatherCard.classList.remove("is-highlighted"), 1250);
     }
   }
 
@@ -1612,11 +1849,7 @@
     els.refreshButton.addEventListener("click", async () => {
       if (state.loading) return;
       if (!state.location) return;
-      const succeeded = await loadWeather(state.location, { manual: true });
-      if (succeeded) {
-        els.weatherCard.classList.add("is-highlighted");
-        window.setTimeout(() => els.weatherCard.classList.remove("is-highlighted"), 1250);
-      }
+      await loadWeather(state.location, { manual: true });
     });
 
     els.weatherRetry.addEventListener("click", async () => {
